@@ -1,0 +1,66 @@
+// ==========================================================================
+//  ex25/rtl/async_fifo.sv
+//  CDC training example 25 - Asynchronous FIFO (variant C)
+// ==========================================================================
+module async_fifo #(parameter int DW = 16, parameter int AW = 3) (
+  input  logic          wclk,
+  input  logic          wrst_n,
+  input  logic          winc,
+  input  logic [DW-1:0] wdata,
+  output logic          wfull,
+  input  logic          rclk,
+  input  logic          rrst_n,
+  input  logic          rinc,
+  output logic [DW-1:0] rdata,
+  output logic          rempty
+);
+
+  localparam int PW = AW + 1;
+
+  logic [PW-1:0] wbin, wgray, wbin_nxt, wgray_nxt;
+  logic [PW-1:0] rbin, rgray, rbin_nxt, rgray_nxt;
+  logic [PW-1:0] wgray_r;
+
+  // ---------------- write side ----------------
+  assign wbin_nxt  = wbin + {{(PW-1){1'b0}}, (winc & ~wfull)};
+  assign wgray_nxt = wbin_nxt ^ (wbin_nxt >> 1);
+
+  always_ff @(posedge wclk or negedge wrst_n) begin
+    if (!wrst_n) begin
+      wbin  <= '0;
+      wgray <= '0;
+    end else begin
+      wbin  <= wbin_nxt;
+      wgray <= wgray_nxt;
+    end
+  end
+
+  // Full when the write pointer has lapped the read pointer.
+  assign wfull = (wgray == {~rgray[PW-1:PW-2], rgray[PW-3:0]});
+
+  // ---------------- read side ----------------
+  assign rbin_nxt  = rbin + {{(PW-1){1'b0}}, (rinc & ~rempty)};
+  assign rgray_nxt = rbin_nxt ^ (rbin_nxt >> 1);
+
+  always_ff @(posedge rclk or negedge rrst_n) begin
+    if (!rrst_n) begin
+      rbin   <= '0;
+      rgray  <= '0;
+      rempty <= 1'b1;
+    end else begin
+      rbin   <= rbin_nxt;
+      rgray  <= rgray_nxt;
+      rempty <= (rgray_nxt == wgray_r);
+    end
+  end
+
+  cdc_sync_2ff #(.WIDTH(PW)) u_sync_w2r (
+    .clk_dst(rclk), .rst_dst_n(rrst_n), .d_async(wgray), .q_sync(wgray_r)
+  );
+
+  // ---------------- storage ----------------
+  fifo_mem #(.DW(DW), .AW(AW)) u_mem (
+    .wclk, .we(winc & ~wfull), .waddr(wbin[AW-1:0]), .wdata,
+    .raddr(rbin[AW-1:0]), .rdata
+  );
+endmodule
