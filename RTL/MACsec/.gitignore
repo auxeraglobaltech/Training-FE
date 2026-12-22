@@ -1,0 +1,5 @@
+build/
+xrun.history
+xrun.log
+xcelium.d/
+__pycache__/
